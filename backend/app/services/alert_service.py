@@ -11,8 +11,8 @@ from app.utils.pagination import paginate_query
 
 class AlertService:
     @staticmethod
-    def get_all(acknowledged: bool | None = None) -> dict:
-        query = Alert.query.order_by(Alert.created_at.desc())
+    def get_all(query=None, acknowledged: bool | None = None) -> dict:
+        query = (query or Alert.query).order_by(Alert.created_at.desc())
         if acknowledged is not None:
             query = query.filter_by(acknowledged=acknowledged)
         return paginate_query(query)

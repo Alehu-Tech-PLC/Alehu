@@ -162,3 +162,27 @@ def test_police_assignment_requires_two_distinct_sensor_types(client, app):
     escalation = second_sensor.get_json()['data']['escalation']
     assert escalation['sensor_types'] == ['fall', 'sos']
     assert escalation['assigned_officer_id'] is not None
+
+
+def test_parent_cannot_read_another_households_alert(client, app):
+    with app.app_context():
+        headers = _parent_and_officer(app)
+        parent_role = Role.query.filter_by(name='parent').first()
+        other = User(username='second_parent', email='second@example.com', role=parent_role, is_active=True)
+        other.set_password('Parent123!')
+        db.session.add(other)
+        db.session.flush()
+        household = Customer(name='Other household', email='other-household@example.com', user_id=other.id)
+        db.session.add(household)
+        db.session.flush()
+        device = Device(name='Other watch', serial_number='ALH-PRIVATE-1', customer_id=household.id, user_id=other.id)
+        db.session.add(device)
+        db.session.flush()
+        from app.models.alert import Alert
+        alert = Alert(alert_type='sos', severity='critical', message='Private event', device_id=device.id, customer_id=household.id)
+        db.session.add(alert)
+        db.session.commit()
+        alert_id = alert.id
+
+    response = client.get(f'/api/alerts/{alert_id}', headers=headers)
+    assert response.status_code == 404
