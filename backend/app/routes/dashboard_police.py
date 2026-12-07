@@ -7,6 +7,8 @@ from marshmallow import Schema, ValidationError, fields, validate
 from app.extensions import db
 from app.models.alert import Alert
 from app.models.device import Device
+from app.models.emergency_assignment import EmergencyAssignment
+from app.models.emergency_escalation import EmergencyEscalation
 from app.models.user import User
 from app.utils.decorators import role_required_any
 from app.utils.responses import success_response, error_response
@@ -165,6 +167,28 @@ def get_escalations():
         },
         message=f'{len(escalations)} escalation(s) detected in last {window} minutes',
     )
+
+
+@dashboard_police_bp.route('/escalations/<int:escalation_id>/acknowledge', methods=['POST'])
+@role_required_any('police_officer', 'admin')
+def acknowledge_escalation(escalation_id: int):
+    """Record an officer response without resolving or closing the emergency."""
+    escalation = db.session.get(EmergencyEscalation, escalation_id)
+    if not escalation or escalation.status not in ('active', 'acknowledged'):
+        return error_response('Active escalation not found', status_code=404)
+    user_id = int(get_jwt_identity())
+    user = db.session.get(User, user_id)
+    if user.role.name == 'police_officer' and escalation.assigned_officer_id != user_id:
+        return error_response('This escalation is not assigned to you', status_code=403)
+    assignment = (EmergencyAssignment.query.filter_by(escalation_id=escalation.id, officer_id=escalation.assigned_officer_id, status='assigned')
+                  .order_by(EmergencyAssignment.assigned_at.desc()).first())
+    if not assignment:
+        return error_response('Current assignment not found', status_code=409)
+    assignment.status = 'acknowledged'
+    assignment.acknowledged_at = datetime.now(timezone.utc)
+    escalation.status = 'acknowledged'
+    db.session.commit()
+    return success_response(data={'escalation': escalation.to_dict()}, message='Emergency acknowledgement recorded')
 
 
 @dashboard_police_bp.route('/acknowledge/<int:alert_id>', methods=['POST'])
