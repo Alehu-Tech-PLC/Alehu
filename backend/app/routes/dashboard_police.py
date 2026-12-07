@@ -1,23 +1,83 @@
-"""Police-officer dashboard — critical & unacknowledged alerts system-wide, with location data."""
+"""Police-officer dashboard — critical & unacknowledged alerts system-wide, with multi-sensor escalation."""
+from datetime import datetime, timezone, timedelta
 from flask import Blueprint, request
+from sqlalchemy import func
 
+from app.extensions import db
 from app.models.alert import Alert
 from app.models.device import Device
 from app.utils.decorators import role_required_any
-from app.utils.responses import success_response
+from app.utils.responses import success_response, error_response
 
 dashboard_police_bp = Blueprint('dashboard_police', __name__)
+
+
+def _detect_escalations(window_minutes: int = 5):
+    """
+    Multi-sensor escalation: find devices where 2+ DIFFERENT alert types
+    fired within `window_minutes` minutes and are unacknowledged.
+    Returns list of dicts: { device, alerts, sensor_count, threat_level }
+    """
+    cutoff = datetime.now(timezone.utc) - timedelta(minutes=window_minutes)
+
+    # Get all unacknowledged alerts in the window
+    recent = (
+        Alert.query
+        .filter(
+            Alert.acknowledged == False,  # noqa: E712
+            Alert.created_at >= cutoff,
+            Alert.device_id.isnot(None),
+        )
+        .order_by(Alert.created_at.desc())
+        .all()
+    )
+
+    # Group by device_id
+    device_map: dict = {}
+    for alert in recent:
+        did = alert.device_id
+        if did not in device_map:
+            device_map[did] = []
+        device_map[did].append(alert)
+
+    escalations = []
+    for device_id, alerts in device_map.items():
+        # Count distinct sensor types
+        sensor_types = {a.alert_type for a in alerts}
+        if len(sensor_types) >= 2:
+            device = db.session.get(Device, device_id)
+            if not device:
+                continue
+            # Threat level: 2 sensors = HIGH, 3+ = CRITICAL
+            threat = 'CRITICAL' if len(sensor_types) >= 3 else 'HIGH'
+            escalations.append({
+                'device_id':    device_id,
+                'device_name':  device.name,
+                'serial_number': device.serial_number,
+                'last_latitude':  device.last_latitude,
+                'last_longitude': device.last_longitude,
+                'sensor_types': list(sensor_types),
+                'sensor_count': len(sensor_types),
+                'alert_count':  len(alerts),
+                'threat_level': threat,
+                'alerts':       [a.to_dict() for a in alerts],
+                'latest_alert': alerts[0].created_at.isoformat() if alerts else None,
+            })
+
+    # Sort by sensor_count descending (most sensors = most urgent)
+    escalations.sort(key=lambda x: x['sensor_count'], reverse=True)
+    return escalations
 
 
 @dashboard_police_bp.route('/summary', methods=['GET'])
 @role_required_any('police_officer', 'admin')
 def police_summary():
     """Return critical / high-severity incidents for law-enforcement response."""
-    # Paginate: default 20 per page
-    page = request.args.get('page', 1, type=int)
+    page     = request.args.get('page', 1, type=int)
     per_page = min(request.args.get('per_page', 20, type=int), 100)
+    window   = request.args.get('window', 5, type=int)  # escalation window in minutes
 
-    # Active (unacknowledged) critical alerts
+    # Active unacknowledged critical alerts
     critical_q = (
         Alert.query
         .filter(Alert.acknowledged == False, Alert.severity == 'critical')  # noqa: E712
@@ -26,32 +86,46 @@ def police_summary():
     total_critical = critical_q.count()
     critical_alerts = critical_q.offset((page - 1) * per_page).limit(per_page).all()
 
-    # All open alerts (for the incident counter)
     total_open = Alert.query.filter_by(acknowledged=False).count()
 
-    # Devices that have raised a critical alert (for map pinning)
+    # Devices with critical alerts
     critical_device_ids = {a.device_id for a in critical_alerts if a.device_id}
     incident_devices = Device.query.filter(Device.id.in_(critical_device_ids)).all() if critical_device_ids else []
 
-    # Recent SOS events specifically
+    # SOS events
     sos_alerts = (
         Alert.query
         .filter(Alert.alert_type == 'sos', Alert.acknowledged == False)  # noqa: E712
         .order_by(Alert.created_at.desc())
-        .limit(5)
+        .limit(10)
+        .all()
+    )
+
+    # Multi-sensor escalations (the key feature)
+    escalations = _detect_escalations(window_minutes=window)
+
+    # All recent unacknowledged (for the full feed)
+    all_open = (
+        Alert.query
+        .filter(Alert.acknowledged == False)  # noqa: E712
+        .order_by(Alert.created_at.desc())
+        .limit(50)
         .all()
     )
 
     return success_response(
         data={
             'counts': {
-                'total_open_alerts': total_open,
+                'total_open_alerts':       total_open,
                 'critical_unacknowledged': total_critical,
-                'active_sos': len(sos_alerts),
-                'incident_devices': len(incident_devices),
+                'active_sos':              len(sos_alerts),
+                'incident_devices':        len(incident_devices),
+                'escalations':             len(escalations),
             },
-            'critical_alerts': [a.to_dict() for a in critical_alerts],
-            'sos_alerts': [a.to_dict() for a in sos_alerts],
+            'escalations':      escalations,
+            'critical_alerts':  [a.to_dict() for a in critical_alerts],
+            'sos_alerts':       [a.to_dict() for a in sos_alerts],
+            'all_open_alerts':  [a.to_dict() for a in all_open],
             'incident_devices': [d.to_dict() for d in incident_devices],
             'pagination': {
                 'page': page,
@@ -63,21 +137,44 @@ def police_summary():
     )
 
 
+@dashboard_police_bp.route('/escalations', methods=['GET'])
+@role_required_any('police_officer', 'admin')
+def get_escalations():
+    """Dedicated endpoint for multi-sensor escalation detection."""
+    window = request.args.get('window', 5, type=int)
+    escalations = _detect_escalations(window_minutes=window)
+    return success_response(
+        data={
+            'escalations': escalations,
+            'count': len(escalations),
+            'window_minutes': window,
+            'checked_at': datetime.now(timezone.utc).isoformat(),
+        },
+        message=f'{len(escalations)} escalation(s) detected in last {window} minutes',
+    )
+
+
 @dashboard_police_bp.route('/acknowledge/<int:alert_id>', methods=['POST'])
 @role_required_any('police_officer', 'admin')
 def acknowledge_alert(alert_id: int):
-    """Acknowledge (close) an alert as responded-to."""
-    from app.extensions import db
-
+    """Acknowledge a single alert."""
     alert = db.session.get(Alert, alert_id)
     if not alert:
-        from app.utils.responses import error_response
         return error_response('Alert not found', status_code=404)
-
     alert.acknowledged = True
     db.session.commit()
+    return success_response(data={'alert': alert.to_dict()}, message='Alert acknowledged')
 
+
+@dashboard_police_bp.route('/acknowledge-all-device/<int:device_id>', methods=['POST'])
+@role_required_any('police_officer', 'admin')
+def acknowledge_all_device(device_id: int):
+    """Acknowledge ALL open alerts for a device — used to close a full incident."""
+    alerts = Alert.query.filter_by(device_id=device_id, acknowledged=False).all()
+    for a in alerts:
+        a.acknowledged = True
+    db.session.commit()
     return success_response(
-        data={'alert': alert.to_dict()},
-        message='Alert acknowledged',
+        data={'acknowledged_count': len(alerts)},
+        message=f'{len(alerts)} alert(s) acknowledged for device {device_id}',
     )
