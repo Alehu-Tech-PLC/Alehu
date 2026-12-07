@@ -12,5 +12,6 @@ from app.models.child import Child
 from app.models.parent_profile import ParentProfile
 from app.models.safe_location import SafeLocation, safe_location_children
 from app.models.emergency_escalation import EmergencyEscalation
+from app.models.emergency_assignment import EmergencyAssignment
 
-__all__ = ['Role', 'Permission', 'role_permissions', 'User', 'Customer', 'Device', 'Alert', 'Child', 'ParentProfile', 'SafeLocation', 'safe_location_children', 'EmergencyEscalation']
+__all__ = ['Role', 'Permission', 'role_permissions', 'User', 'Customer', 'Device', 'Alert', 'Child', 'ParentProfile', 'SafeLocation', 'safe_location_children', 'EmergencyEscalation', 'EmergencyAssignment']
