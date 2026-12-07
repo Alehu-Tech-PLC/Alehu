@@ -30,6 +30,10 @@ class LinkWatchSchema(Schema):
     child_id = fields.Integer(load_default=None)
 
 
+class WatchAssignmentSchema(Schema):
+    child_id = fields.Integer(allow_none=True, required=True)
+
+
 class ParentProfileSchema(Schema):
     phone = fields.String(validate=validate.Regexp(r'^(?:\+251|0)9\d{8}$'), load_default=None)
     emergency_contact_name = fields.String(validate=validate.Length(min=2, max=120), allow_none=True)
@@ -147,6 +151,7 @@ def parent_summary():
                 'username': user.username,
                 'email': user.email,
                 'phone': user.phone,
+                'emergency_profile': user.parent_profile.to_dict() if user.parent_profile else None,
             },
             'devices': [d.to_dict() for d in devices],
             'children': [
@@ -220,6 +225,32 @@ def link_watch():
     display_name = (data.get('name') or '').strip() or (
         f'Alehu Band — {child_name}' if child_name else f'Alehu Band {serial[-4:]}'
     )
+
+
+@dashboard_parent_bp.route('/devices/<int:device_id>/child', methods=['PATCH'])
+@role_required('parent')
+def assign_watch_to_child(device_id: int):
+    """Move a household watch between its own child profiles or unlink it from a child."""
+    user = _current_parent()
+    device = next((item for item in _parent_devices(user) if item.id == device_id), None)
+    if not device:
+        return error_response('Watch not found', status_code=404)
+    try:
+        payload = WatchAssignmentSchema().load(request.get_json() or {})
+    except ValidationError as err:
+        return error_response('Validation error', errors=err.messages, status_code=422)
+    child_id = payload['child_id']
+    if child_id is None:
+        device.child_id = None
+        device.child_name = None
+    else:
+        child = Child.query.filter_by(id=child_id, parent_id=user.id).first()
+        if not child:
+            return error_response('Child is not managed by this parent', status_code=403)
+        device.child_id = child.id
+        device.child_name = child.name
+    db.session.commit()
+    return success_response(data={'device': device_schema.dump(device)}, message='Watch assignment updated')
     household = _ensure_household(user)
     device = Device.query.filter_by(serial_number=serial).first()
 
