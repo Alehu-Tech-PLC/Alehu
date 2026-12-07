@@ -4,6 +4,7 @@ import { useEffect, useState, useCallback } from 'react';
 import { RoleDashboardShell } from '@/components/RoleDashboardShell';
 import { api } from '@/lib/api';
 import { apiBase } from '@/lib/site';
+import { LocationMap } from '@/components/LocationMap';
 
 const nav = [
   { href: '/police_officer',        label: '⬡ Command Center' },
@@ -15,10 +16,11 @@ type AlertRow = {
   acknowledged: boolean; device_id: number | null; created_at: string;
 };
 type Escalation = {
-  device_id: number; device_name: string; serial_number: string;
+  id: number; device_id: number; device_name: string; serial_number: string;
   last_latitude: number | null; last_longitude: number | null;
-  sensor_types: string[]; sensor_count: number; alert_count: number;
-  threat_level: 'HIGH' | 'CRITICAL'; alerts: AlertRow[]; latest_alert: string;
+  sensor_types: string[]; sensor_count: number; event_count: number;
+  threat_level: 'HIGH' | 'CRITICAL'; alerts?: AlertRow[]; latest_alert: string;
+  status: 'active' | 'acknowledged'; assigned_officer_id: number | null; response_deadline_at: string | null;
 };
 type PoliceSummary = {
   counts: { total_open_alerts: number; critical_unacknowledged: number; active_sos: number; incident_devices: number; escalations: number };
@@ -70,7 +72,7 @@ export default function PoliceCommandCenter() {
   const [data, setData]           = useState<PoliceSummary | null>(null);
   const [error, setError]         = useState('');
   const [actionId, setActionId]   = useState<number | null>(null);
-  const [closingDeviceId, setClosingDeviceId] = useState<number | null>(null);
+  const [escalationActionId, setEscalationActionId] = useState<number | null>(null);
   const [lastRefresh, setLastRefresh]         = useState(new Date());
   const [selectedEsc, setSelectedEsc]         = useState<Escalation | null>(null);
   const [window_, setWindow_]     = useState(5);
@@ -98,13 +100,13 @@ export default function PoliceCommandCenter() {
     finally { setActionId(null); }
   }
 
-  async function closeIncident(deviceId: number) {
-    setClosingDeviceId(deviceId);
+  async function acknowledgeEmergency(escalationId: number) {
+    setEscalationActionId(escalationId);
     try {
-      await fetch(`${apiBase}/dashboard/police/acknowledge-all-device/${deviceId}`, { method: 'POST', headers: authHeaders() });
-      setSelectedEsc(null); load();
-    } catch { setError('Failed to close incident'); }
-    finally { setClosingDeviceId(null); }
+      await api(`/dashboard/police/escalations/${escalationId}/acknowledge`, { method: 'POST' });
+      load();
+    } catch (err) { setError(err instanceof Error ? err.message : 'Failed to acknowledge emergency'); }
+    finally { setEscalationActionId(null); }
   }
 
   const c = data?.counts;
@@ -112,7 +114,7 @@ export default function PoliceCommandCenter() {
 
   // What to show in the feed
   const feedAlerts = alertTab === 'escalations'
-    ? (data?.escalations?.flatMap((e) => e.alerts) ?? [])
+    ? (data?.escalations?.flatMap((e) => e.alerts ?? []) ?? [])
     : alertTab === 'critical' ? (data?.critical_alerts ?? [])
     : alertTab === 'sos'      ? (data?.sos_alerts ?? [])
     : (data?.all_open_alerts ?? []);
@@ -197,7 +199,7 @@ export default function PoliceCommandCenter() {
           </div>
           <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
             {(data?.escalations ?? []).map((esc) => (
-              <button key={esc.device_id}
+              <button key={esc.id}
                 onClick={() => setSelectedEsc(esc)}
                 className="text-left rounded-3xl p-5 transition-all hover:scale-[1.02] hover:shadow-lg"
                 style={{
@@ -240,7 +242,7 @@ export default function PoliceCommandCenter() {
                 <div className="mt-3 flex items-center justify-between">
                   <p className="text-xs"
                     style={{ color: esc.threat_level === 'CRITICAL' ? 'rgba(255,255,255,0.65)' : 'var(--ink-muted)' }}>
-                    {esc.sensor_count} sensors · {esc.alert_count} alerts
+                    {esc.sensor_count} sensors · {esc.event_count} events
                     {esc.last_latitude ? ` · 📍 ${esc.last_latitude.toFixed(3)}` : ''}
                   </p>
                   <span className="text-xs font-semibold"
@@ -276,10 +278,11 @@ export default function PoliceCommandCenter() {
             </div>
             <div className="flex gap-2">
               <button onClick={() => setSelectedEsc(null)} className="btn-ghost px-4 py-2 text-sm">✕ Close panel</button>
-              <button onClick={() => closeIncident(selectedEsc.device_id)} disabled={closingDeviceId === selectedEsc.device_id}
+              {selectedEsc.status === 'active' && <button onClick={() => acknowledgeEmergency(selectedEsc.id)} disabled={escalationActionId === selectedEsc.id}
                 className="btn px-5 py-2 text-sm disabled:opacity-50">
-                {closingDeviceId === selectedEsc.device_id ? '…' : '✓ Close incident'}
+                {escalationActionId === selectedEsc.id ? '…' : '✓ Acknowledge emergency'}
               </button>
+              }
             </div>
           </div>
 
@@ -309,36 +312,19 @@ export default function PoliceCommandCenter() {
             {/* GPS + map link */}
             <div className="rounded-2xl p-4" style={{ background: 'var(--surface-2)' }}>
               <p className="text-xs font-bold uppercase tracking-widest" style={{ color: 'var(--ink-muted)' }}>Last known location</p>
-              {selectedEsc.last_latitude && selectedEsc.last_longitude ? (
-                <div className="mt-3">
-                  <p className="font-mono text-lg font-bold" style={{ color: 'var(--ink)' }}>
-                    {selectedEsc.last_latitude.toFixed(6)}
-                  </p>
-                  <p className="font-mono text-lg font-bold" style={{ color: 'var(--ink)' }}>
-                    {selectedEsc.last_longitude.toFixed(6)}
-                  </p>
-                  <a
-                    href={`https://www.google.com/maps?q=${selectedEsc.last_latitude},${selectedEsc.last_longitude}`}
-                    target="_blank" rel="noopener noreferrer"
-                    className="btn mt-3 inline-flex w-full justify-center py-2.5 text-sm">
-                    📍 Open in Google Maps
-                  </a>
-                </div>
-              ) : (
-                <p className="mt-3 text-sm" style={{ color: 'var(--ink-muted)' }}>No GPS data available.</p>
-              )}
+              <LocationMap className="mt-3" label={selectedEsc.device_name} latitude={selectedEsc.last_latitude} longitude={selectedEsc.last_longitude} />
             </div>
 
             {/* Timeline */}
             <div className="rounded-2xl p-4" style={{ background: 'var(--surface-2)' }}>
               <p className="text-xs font-bold uppercase tracking-widest" style={{ color: 'var(--ink-muted)' }}>Alert timeline</p>
               <div className="mt-3 space-y-2 max-h-48 overflow-y-auto">
-                {selectedEsc.alerts.map((a, i) => (
+                {(selectedEsc.alerts ?? []).map((a, i) => (
                   <div key={a.id} className="flex gap-3 text-sm">
                     <div className="flex flex-col items-center">
                       <div className="h-3 w-3 rounded-full shrink-0 mt-1"
                         style={{ background: i === 0 ? 'var(--danger)' : 'var(--border)' }} />
-                      {i < selectedEsc.alerts.length - 1 && (
+                      {i < (selectedEsc.alerts?.length ?? 0) - 1 && (
                         <div className="mt-1 flex-1 w-px" style={{ background: 'var(--border)' }} />
                       )}
                     </div>
@@ -352,6 +338,7 @@ export default function PoliceCommandCenter() {
                     </div>
                   </div>
                 ))}
+                {!selectedEsc.alerts?.length && <p className="text-sm" style={{ color: 'var(--ink-muted)' }}>Event timeline is retained in the secure alert history.</p>}
               </div>
             </div>
           </div>

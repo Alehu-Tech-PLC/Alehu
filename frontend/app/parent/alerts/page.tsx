@@ -9,6 +9,7 @@ const nav = [
   { href: '/parent/alerts', label: 'Alerts' },
   { href: '/parent/locations', label: 'Safe locations' },
   { href: '/parent/manage', label: 'Manage family' },
+  { href: '/parent/map', label: 'Map' },
 ];
 
 type Device = { id: number; name: string; child_name: string | null };

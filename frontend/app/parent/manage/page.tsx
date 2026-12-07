@@ -4,7 +4,7 @@ import { FormEvent, useCallback, useEffect, useState } from 'react';
 import { RoleDashboardShell } from '@/components/RoleDashboardShell';
 import { api } from '@/lib/api';
 
-const nav = [{ href: '/parent', label: 'My Children' }, { href: '/parent/alerts', label: 'Alerts' }, { href: '/parent/locations', label: 'Safe locations' }, { href: '/parent/manage', label: 'Manage family' }];
+const nav = [{ href: '/parent', label: 'My Children' }, { href: '/parent/alerts', label: 'Alerts' }, { href: '/parent/locations', label: 'Safe locations' }, { href: '/parent/manage', label: 'Manage family' }, { href: '/parent/map', label: 'Map' }];
 type Child = { id: number; name: string; devices: { id: number; name: string }[] };
 type ParentSummary = { parent: { phone: string | null; emergency_profile: { emergency_contact_name: string | null; emergency_contact_phone: string | null; home_address: string | null } | null } };
 
