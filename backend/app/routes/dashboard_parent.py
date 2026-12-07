@@ -5,8 +5,11 @@ from marshmallow import Schema, ValidationError, fields, validate
 
 from app.extensions import db
 from app.models.alert import Alert
+from app.models.child import Child
 from app.models.customer import Customer
 from app.models.device import Device
+from app.models.parent_profile import ParentProfile
+from app.models.safe_location import SafeLocation
 from app.models.user import User
 from app.schemas.alert_schema import AlertSchema
 from app.schemas.device_schema import DeviceSchema
@@ -24,10 +27,31 @@ class LinkWatchSchema(Schema):
     serial_number = fields.String(required=True, validate=validate.Length(min=3, max=120))
     child_name = fields.String(validate=validate.Length(min=1, max=120), load_default=None)
     name = fields.String(validate=validate.Length(min=1, max=120), load_default=None)
+    child_id = fields.Integer(load_default=None)
 
 
 class ParentProfileSchema(Schema):
-    phone = fields.String(validate=validate.Length(min=7, max=30), load_default=None)
+    phone = fields.String(validate=validate.Regexp(r'^(?:\+251|0)9\d{8}$'), load_default=None)
+    emergency_contact_name = fields.String(validate=validate.Length(min=2, max=120), allow_none=True)
+    emergency_contact_phone = fields.String(validate=validate.Regexp(r'^(?:\+251|0)9\d{8}$'), allow_none=True)
+    home_address = fields.String(validate=validate.Length(max=1000), allow_none=True)
+    home_latitude = fields.Float(validate=validate.Range(min=-90, max=90), allow_none=True)
+    home_longitude = fields.Float(validate=validate.Range(min=-180, max=180), allow_none=True)
+
+
+class ChildSchema(Schema):
+    name = fields.String(required=True, validate=validate.Length(min=1, max=120))
+    date_of_birth = fields.Date(allow_none=True)
+    notes = fields.String(validate=validate.Length(max=2000), allow_none=True)
+
+
+class SafeLocationSchema(Schema):
+    name = fields.String(required=True, validate=validate.Length(min=1, max=120))
+    address = fields.String(validate=validate.Length(max=1000), allow_none=True)
+    latitude = fields.Float(required=True, validate=validate.Range(min=-90, max=90))
+    longitude = fields.Float(required=True, validate=validate.Range(min=-180, max=180))
+    radius_meters = fields.Integer(validate=validate.Range(min=25, max=5000), load_default=100)
+    child_ids = fields.List(fields.Integer(), load_default=list)
 
 
 def _current_parent() -> User:
@@ -63,6 +87,13 @@ def _ensure_household(user: User) -> Customer:
     db.session.add(household)
     db.session.flush()
     return household
+
+
+def _owned_children(user: User, child_ids: list[int]) -> list[Child] | None:
+    if not child_ids:
+        return []
+    children = Child.query.filter(Child.parent_id == user.id, Child.id.in_(set(child_ids))).all()
+    return children if len(children) == len(set(child_ids)) else None
 
 
 @dashboard_parent_bp.route('/summary', methods=['GET'])
@@ -106,7 +137,7 @@ def parent_summary():
     return success_response(
         data={
             'counts': {
-                'children': len(devices),
+                'children': user.children.count(),
                 'devices_online': devices_online,
                 'open_alerts': open_count,
                 'critical_alerts': critical_count,
@@ -118,6 +149,10 @@ def parent_summary():
                 'phone': user.phone,
             },
             'devices': [d.to_dict() for d in devices],
+            'children': [
+                {**child.to_dict(), 'devices': [device.to_dict() for device in child.devices.order_by(Device.id).all()]}
+                for child in user.children.order_by(Child.id).all()
+            ],
             'recent_alerts': [a.to_dict() for a in open_alerts],
             'nearby_officers': nearby,
         },
@@ -175,6 +210,13 @@ def link_watch():
 
     serial = data['serial_number'].strip().upper()
     child_name = (data.get('child_name') or '').strip() or None
+    child_id = data.get('child_id')
+    child = None
+    if child_id is not None:
+        child = Child.query.filter_by(id=child_id, parent_id=user.id).first()
+        if not child:
+            return error_response('Child is not managed by this parent', status_code=403)
+        child_name = child.name
     display_name = (data.get('name') or '').strip() or (
         f'Alehu Band — {child_name}' if child_name else f'Alehu Band {serial[-4:]}'
     )
@@ -192,6 +234,8 @@ def link_watch():
         device.customer_id = household.id
         if child_name:
             device.child_name = child_name
+        if child:
+            device.child_id = child.id
         if display_name:
             device.name = display_name
         message = 'Watch linked to your household'
@@ -204,6 +248,7 @@ def link_watch():
             status='active',
             customer_id=household.id,
             user_id=user.id,
+            child_id=child.id if child else None,
         )
         db.session.add(device)
         message = 'Watch registered and linked'
@@ -247,8 +292,133 @@ def update_parent_profile():
         household = Customer.query.filter_by(user_id=user.id).first()
         if household:
             household.phone = user.phone
+    profile_fields = ('emergency_contact_name', 'emergency_contact_phone', 'home_address', 'home_latitude', 'home_longitude')
+    if any(field in data for field in profile_fields):
+        profile = user.parent_profile or ParentProfile(user=user)
+        for field in profile_fields:
+            if field in data:
+                setattr(profile, field, data[field].strip() if isinstance(data[field], str) else data[field])
+        db.session.add(profile)
     db.session.commit()
     return success_response(
-        data={'parent': {'id': user.id, 'phone': user.phone, 'email': user.email, 'username': user.username}},
+        data={'parent': {'id': user.id, 'phone': user.phone, 'email': user.email, 'username': user.username,
+                         'emergency_profile': user.parent_profile.to_dict() if user.parent_profile else None}},
         message='Profile updated',
     )
+
+
+@dashboard_parent_bp.route('/children', methods=['GET'])
+@role_required('parent')
+def get_children():
+    user = _current_parent()
+    children = user.children.order_by(Child.id).all()
+    return success_response(
+        data={'children': [{**child.to_dict(), 'devices': [device.to_dict() for device in child.devices.order_by(Device.id).all()]} for child in children]},
+        message='Children retrieved successfully',
+    )
+
+
+@dashboard_parent_bp.route('/children', methods=['POST'])
+@role_required('parent')
+def create_child():
+    try:
+        data = ChildSchema().load(request.get_json() or {})
+    except ValidationError as err:
+        return error_response('Validation error', errors=err.messages, status_code=422)
+    child = Child(parent_id=_current_parent().id, **data)
+    db.session.add(child)
+    db.session.commit()
+    return success_response(data={'child': child.to_dict()}, message='Child added successfully', status_code=201)
+
+
+@dashboard_parent_bp.route('/children/<int:child_id>', methods=['PATCH'])
+@role_required('parent')
+def update_child(child_id: int):
+    child = Child.query.filter_by(id=child_id, parent_id=_current_parent().id).first()
+    if not child:
+        return error_response('Child not found', status_code=404)
+    try:
+        data = ChildSchema(partial=True).load(request.get_json() or {})
+    except ValidationError as err:
+        return error_response('Validation error', errors=err.messages, status_code=422)
+    for field, value in data.items():
+        setattr(child, field, value)
+    db.session.commit()
+    return success_response(data={'child': child.to_dict()}, message='Child updated successfully')
+
+
+@dashboard_parent_bp.route('/children/<int:child_id>', methods=['DELETE'])
+@role_required('parent')
+def delete_child(child_id: int):
+    child = Child.query.filter_by(id=child_id, parent_id=_current_parent().id).first()
+    if not child:
+        return error_response('Child not found', status_code=404)
+    if child.devices.count():
+        return error_response('Unlink or reassign this child\'s watches before deleting the profile', status_code=409)
+    db.session.delete(child)
+    db.session.commit()
+    return success_response(data=None, message='Child deleted successfully')
+
+
+@dashboard_parent_bp.route('/safe-locations', methods=['GET'])
+@role_required('parent')
+def get_safe_locations():
+    locations = SafeLocation.query.filter_by(parent_id=_current_parent().id).order_by(SafeLocation.name).all()
+    return success_response(data={'safe_locations': [location.to_dict() for location in locations]}, message='Safe locations retrieved successfully')
+
+
+def _location_payload(data: dict, user: User):
+    children = _owned_children(user, data.pop('child_ids', []))
+    if children is None:
+        return None, error_response('One or more children are not managed by this parent', status_code=403)
+    return children, None
+
+
+@dashboard_parent_bp.route('/safe-locations', methods=['POST'])
+@role_required('parent')
+def create_safe_location():
+    user = _current_parent()
+    try:
+        data = SafeLocationSchema().load(request.get_json() or {})
+    except ValidationError as err:
+        return error_response('Validation error', errors=err.messages, status_code=422)
+    children, error = _location_payload(data, user)
+    if error:
+        return error
+    location = SafeLocation(parent_id=user.id, children=children, **data)
+    db.session.add(location)
+    db.session.commit()
+    return success_response(data={'safe_location': location.to_dict()}, message='Safe location saved successfully', status_code=201)
+
+
+@dashboard_parent_bp.route('/safe-locations/<int:location_id>', methods=['PATCH'])
+@role_required('parent')
+def update_safe_location(location_id: int):
+    user = _current_parent()
+    location = SafeLocation.query.filter_by(id=location_id, parent_id=user.id).first()
+    if not location:
+        return error_response('Safe location not found', status_code=404)
+    try:
+        data = SafeLocationSchema(partial=True).load(request.get_json() or {})
+    except ValidationError as err:
+        return error_response('Validation error', errors=err.messages, status_code=422)
+    if 'child_ids' in data:
+        children, error = _location_payload(data, user)
+        if error:
+            return error
+        location.children = children
+    for field, value in data.items():
+        setattr(location, field, value)
+    db.session.commit()
+    return success_response(data={'safe_location': location.to_dict()}, message='Safe location updated successfully')
+
+
+@dashboard_parent_bp.route('/safe-locations/<int:location_id>', methods=['DELETE'])
+@role_required('parent')
+def delete_safe_location(location_id: int):
+    location = SafeLocation.query.filter_by(id=location_id, parent_id=_current_parent().id).first()
+    if not location:
+        return error_response('Safe location not found', status_code=404)
+    db.session.delete(location)
+    db.session.commit()
+    return success_response(data=None, message='Safe location deleted successfully')

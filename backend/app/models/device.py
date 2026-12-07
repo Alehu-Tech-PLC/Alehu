@@ -18,6 +18,7 @@ class Device(db.Model):
     last_seen = db.Column(db.DateTime, nullable=True)
     customer_id = db.Column(db.Integer, db.ForeignKey('customers.id'), nullable=True)
     user_id = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=True)
+    child_id = db.Column(db.Integer, db.ForeignKey('children.id'), nullable=True, index=True)
     created_at = db.Column(db.DateTime, default=lambda: datetime.now(timezone.utc), nullable=False)
     updated_at = db.Column(
         db.DateTime,
@@ -28,6 +29,7 @@ class Device(db.Model):
 
     customer = db.relationship('Customer', back_populates='devices')
     user = db.relationship('User', back_populates='devices')
+    child = db.relationship('Child', back_populates='devices')
     alerts = db.relationship('Alert', back_populates='device', lazy='dynamic', cascade='all, delete-orphan')
 
     def __repr__(self):
@@ -48,6 +50,7 @@ class Device(db.Model):
             'last_seen': self.last_seen.isoformat() if self.last_seen else None,
             'customer_id': self.customer_id,
             'user_id': self.user_id,
+            'child_id': self.child_id,
             'created_at': self.created_at.isoformat() if self.created_at else None,
             'updated_at': self.updated_at.isoformat() if self.updated_at else None,
         }

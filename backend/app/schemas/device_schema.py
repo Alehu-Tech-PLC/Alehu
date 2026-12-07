@@ -15,6 +15,7 @@ class DeviceCreateSchema(Schema):
     last_longitude = fields.Float(load_default=None)
     customer_id = fields.Integer(load_default=None)
     user_id = fields.Integer(load_default=None)
+    child_id = fields.Integer(load_default=None)
 
 
 class DeviceUpdateSchema(Schema):
@@ -30,6 +31,7 @@ class DeviceUpdateSchema(Schema):
     last_longitude = fields.Float(allow_none=True)
     customer_id = fields.Integer(allow_none=True)
     user_id = fields.Integer(allow_none=True)
+    child_id = fields.Integer(allow_none=True)
 
 
 class DeviceTelemetrySchema(Schema):
@@ -60,5 +62,6 @@ class DeviceSchema(Schema):
     last_seen = fields.DateTime(dump_only=True)
     customer_id = fields.Integer(dump_only=True)
     user_id = fields.Integer(dump_only=True)
+    child_id = fields.Integer(dump_only=True)
     created_at = fields.DateTime(dump_only=True)
     updated_at = fields.DateTime(dump_only=True)

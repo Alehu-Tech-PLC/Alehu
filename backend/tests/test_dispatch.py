@@ -65,3 +65,67 @@ def test_nearby_officers_for_parent(client, app):
     officers = nearby.get_json()['data']['officers']
     assert len(officers) >= 1
     assert officers[0]['phone'] == '+251911100001'
+
+
+def test_parent_manages_children_safe_locations_and_emergency_profile(client, app):
+    with app.app_context():
+        headers = _parent_and_officer(app)
+
+    child = client.post('/api/dashboard/parent/children', json={'name': 'Hana'}, headers=headers)
+    assert child.status_code == 201
+    child_id = child.get_json()['data']['child']['id']
+
+    watch = client.post(
+        '/api/dashboard/parent/devices/link',
+        json={'serial_number': 'ALH-BAND-201', 'child_id': child_id},
+        headers=headers,
+    )
+    assert watch.status_code == 201
+    assert watch.get_json()['data']['device']['child_id'] == child_id
+
+    safe_location = client.post(
+        '/api/dashboard/parent/safe-locations',
+        json={
+            'name': 'Home', 'address': 'Bole, Addis Ababa',
+            'latitude': 8.98, 'longitude': 38.76, 'radius_meters': 150,
+            'child_ids': [child_id],
+        },
+        headers=headers,
+    )
+    assert safe_location.status_code == 201
+    assert safe_location.get_json()['data']['safe_location']['child_ids'] == [child_id]
+
+    profile = client.patch(
+        '/api/dashboard/parent/profile',
+        json={
+            'phone': '+251912345678',
+            'emergency_contact_name': 'Tesfaye',
+            'emergency_contact_phone': '+251911234567',
+            'home_address': 'Bole, Addis Ababa',
+        },
+        headers=headers,
+    )
+    assert profile.status_code == 200
+    assert profile.get_json()['data']['parent']['emergency_profile']['emergency_contact_name'] == 'Tesfaye'
+
+
+def test_parent_cannot_assign_safe_location_to_another_parents_child(client, app):
+    with app.app_context():
+        headers = _parent_and_officer(app)
+        parent_role = Role.query.filter_by(name='parent').first()
+        other_parent = User(username='other_parent', email='other@example.com', role=parent_role, is_active=True)
+        other_parent.set_password('Parent123!')
+        db.session.add(other_parent)
+        db.session.commit()
+        from app.models.child import Child
+        other_child = Child(parent_id=other_parent.id, name='Not Mine')
+        db.session.add(other_child)
+        db.session.commit()
+        other_child_id = other_child.id
+
+    response = client.post(
+        '/api/dashboard/parent/safe-locations',
+        json={'name': 'School', 'latitude': 9.01, 'longitude': 38.75, 'child_ids': [other_child_id]},
+        headers=headers,
+    )
+    assert response.status_code == 403

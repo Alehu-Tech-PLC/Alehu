@@ -28,6 +28,9 @@ class User(db.Model):
     role = db.relationship('Role', back_populates='users')
     customers = db.relationship('Customer', back_populates='user', lazy='dynamic')
     devices = db.relationship('Device', back_populates='user', lazy='dynamic')
+    children = db.relationship('Child', back_populates='parent', lazy='dynamic', cascade='all, delete-orphan')
+    parent_profile = db.relationship('ParentProfile', back_populates='user', uselist=False, cascade='all, delete-orphan')
+    safe_locations = db.relationship('SafeLocation', back_populates='parent', lazy='dynamic', cascade='all, delete-orphan')
 
     def set_password(self, password: str) -> None:
         """Hash and store the password — plaintext is never persisted."""
