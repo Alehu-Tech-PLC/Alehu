@@ -7,6 +7,7 @@ import { api } from '@/lib/api';
 const nav = [
   { href: '/parent', label: 'My Children' },
   { href: '/parent/alerts', label: 'Alerts' },
+  { href: '/parent/locations', label: 'Safe locations' },
 ];
 
 type ParentSummary = {

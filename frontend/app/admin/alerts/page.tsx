@@ -3,7 +3,6 @@
 import { useEffect, useState, useCallback } from 'react';
 import { RoleDashboardShell } from '@/components/RoleDashboardShell';
 import { api } from '@/lib/api';
-import { apiBase } from '@/lib/site';
 
 const nav = [
   { href: '/admin',           label: '⬡ Overview' },
@@ -19,16 +18,12 @@ type AlertItem = {
 };
 
 type Escalation = {
-  device_id: number; device_name: string; serial_number: string;
+  id: number; device_id: number; device_name: string; serial_number: string;
   last_latitude: number | null; last_longitude: number | null;
-  sensor_types: string[]; sensor_count: number; alert_count: number;
+  sensor_types: string[]; sensor_count: number; event_count: number;
   threat_level: 'HIGH' | 'CRITICAL'; alerts: AlertItem[]; latest_alert: string;
+  status: 'active' | 'acknowledged'; assigned_officer_id: number | null; response_deadline_at: string | null;
 };
-
-function getToken() {
-  if (typeof window === 'undefined') return null;
-  return localStorage.getItem('alehu_access_token');
-}
 
 const SENSOR_ICONS: Record<string, string> = {
   fall: '⬇️', geofence: '📍', sos: '🆘', battery: '🔋',
@@ -44,11 +39,6 @@ export default function AdminAlertsPage() {
   const [filter, setFilter]           = useState<'all' | 'open' | 'critical' | 'sos'>('all');
   const [actionId, setActionId]       = useState<number | null>(null);
   const [window, setWindow]           = useState(5);
-
-  function getToken() {
-    if (typeof window === 'undefined') return null;
-    return localStorage.getItem('alehu_access_token');
-  }
 
   const load = useCallback(() => {
     setLoading(true);
@@ -94,15 +84,18 @@ export default function AdminAlertsPage() {
     finally { setActionId(null); }
   }
 
-  async function acknowledgeDevice(deviceId: number) {
-    const token = getToken();
+  async function reassignEmergency(escalationId: number) {
+    const officerInput = prompt('Enter the eligible police officer ID to assign:');
+    if (!officerInput) return;
+    const officerId = Number(officerInput);
+    const reason = prompt('Why is this emergency being reassigned?');
+    if (!Number.isInteger(officerId) || !reason?.trim()) { setError('A valid officer ID and reassignment reason are required.'); return; }
+    setActionId(escalationId); setError('');
     try {
-      await fetch(`${apiBase}/dashboard/police/acknowledge-all-device/${deviceId}`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
-      });
-      setSuccess('All alerts for device acknowledged.'); load();
-    } catch { setError('Failed to acknowledge device alerts'); }
+      await api(`/dashboard/admin/escalations/${escalationId}/reassign`, { method: 'POST', body: JSON.stringify({ officer_id: officerId, reason: reason.trim() }) });
+      setSuccess('Emergency reassigned and kept active.'); load();
+    } catch (err) { setError(err instanceof Error ? err.message : 'Could not reassign emergency.'); }
+    finally { setActionId(null); }
   }
 
   const icon = (s: string) => s === 'critical' ? '🚨' : s === 'warning' ? '⚠️' : 'ℹ️';
@@ -136,7 +129,7 @@ export default function AdminAlertsPage() {
             </h2>
           </div>
           {escalations.map((esc) => (
-            <div key={esc.device_id} className="rounded-2xl p-5"
+            <div key={esc.id} className="rounded-2xl p-5"
               style={{
                 background: esc.threat_level === 'CRITICAL' ? 'var(--danger)' : 'var(--danger-bg)',
                 border: '1px solid rgba(192,40,56,0.30)',
@@ -165,15 +158,20 @@ export default function AdminAlertsPage() {
                   </div>
                   <p className="mt-2 text-xs"
                     style={{ color: esc.threat_level === 'CRITICAL' ? 'rgba(255,255,255,0.7)' : 'var(--ink-muted)' }}>
-                    {esc.sensor_count} sensors · {esc.alert_count} alerts ·
+                    {esc.sensor_count} sensors · {esc.event_count} events ·
                     {esc.last_latitude ? ` 📍 ${esc.last_latitude.toFixed(4)}, ${esc.last_longitude?.toFixed(4)}` : ' No GPS'}
                   </p>
                 </div>
-                <button onClick={() => acknowledgeDevice(esc.device_id)}
-                  className="shrink-0 rounded-full px-5 py-2 text-sm font-bold transition-all hover:scale-105"
+                <div className="flex flex-col items-end gap-2">
+                  <span className="text-xs" style={{ color: esc.threat_level === 'CRITICAL' ? '#fff' : 'var(--ink-muted)' }}>
+                    {esc.status === 'acknowledged' ? 'Officer acknowledged' : 'Awaiting acknowledgement'}
+                  </span>
+                  <button onClick={() => reassignEmergency(esc.id)} disabled={actionId === esc.id}
+                  className="shrink-0 rounded-full px-5 py-2 text-sm font-bold transition-all hover:scale-105 disabled:opacity-60"
                   style={{ background: '#fff', color: 'var(--danger)' }}>
-                  Close incident
-                </button>
+                  {actionId === esc.id ? 'Reassigning…' : 'Reassign officer'}
+                  </button>
+                </div>
               </div>
             </div>
           ))}
