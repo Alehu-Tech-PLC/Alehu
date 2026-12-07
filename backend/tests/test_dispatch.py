@@ -129,3 +129,36 @@ def test_parent_cannot_assign_safe_location_to_another_parents_child(client, app
         headers=headers,
     )
     assert response.status_code == 403
+
+
+def test_police_assignment_requires_two_distinct_sensor_types(client, app):
+    with app.app_context():
+        headers = _parent_and_officer(app)
+
+    link = client.post(
+        '/api/dashboard/parent/devices/link',
+        json={'serial_number': 'ALH-BAND-ESC-1', 'child_name': 'Hana'},
+        headers=headers,
+    )
+    assert link.status_code == 201
+
+    first = client.post('/api/ingest/telemetry', json={
+        'serial_number': 'ALH-BAND-ESC-1', 'alert_type': 'fall', 'severity': 'warning',
+    }, headers=headers)
+    assert first.status_code == 200
+    assert 'escalation' not in first.get_json()['data']
+
+    repeated = client.post('/api/ingest/telemetry', json={
+        'serial_number': 'ALH-BAND-ESC-1', 'alert_type': 'fall', 'severity': 'warning',
+    }, headers=headers)
+    assert repeated.status_code == 200
+    assert 'escalation' not in repeated.get_json()['data']
+
+    second_sensor = client.post('/api/ingest/telemetry', json={
+        'serial_number': 'ALH-BAND-ESC-1', 'alert_type': 'sos', 'severity': 'critical',
+        'last_latitude': 9.0152, 'last_longitude': 38.7621,
+    }, headers=headers)
+    assert second_sensor.status_code == 200
+    escalation = second_sensor.get_json()['data']['escalation']
+    assert escalation['sensor_types'] == ['fall', 'sos']
+    assert escalation['assigned_officer_id'] is not None

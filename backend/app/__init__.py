@@ -50,7 +50,7 @@ def create_app(config_name: str = 'development') -> Flask:
     # ------------------------------------------------------------------
     from app.models import (  # noqa: F401
         Role, Permission, role_permissions, User, Customer, Device, Alert,
-        Child, ParentProfile, SafeLocation, safe_location_children,
+        Child, ParentProfile, SafeLocation, safe_location_children, EmergencyEscalation,
     )
 
     # ------------------------------------------------------------------
