@@ -4,7 +4,10 @@ import { useEffect, useState } from 'react';
 import { RoleDashboardShell } from '@/components/RoleDashboardShell';
 import { api } from '@/lib/api';
 
-const nav = [{ href: '/parent', label: 'My Children' }];
+const nav = [
+  { href: '/parent', label: 'My Children' },
+  { href: '/parent/alerts', label: 'Alerts' },
+];
 
 type ParentSummary = {
   counts: { children: number; devices_online: number; open_alerts: number; critical_alerts: number };
