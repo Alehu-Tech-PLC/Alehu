@@ -24,6 +24,7 @@ type Escalation = {
   threat_level: 'HIGH' | 'CRITICAL'; alerts: AlertItem[]; latest_alert: string;
   status: 'active' | 'acknowledged'; assigned_officer_id: number | null; response_deadline_at: string | null;
 };
+type Officer = { id: number; username: string; station_name: string | null; phone: string | null };
 
 const SENSOR_ICONS: Record<string, string> = {
   fall: '⬇️', geofence: '📍', sos: '🆘', battery: '🔋',
@@ -39,6 +40,8 @@ export default function AdminAlertsPage() {
   const [filter, setFilter]           = useState<'all' | 'open' | 'critical' | 'sos'>('all');
   const [actionId, setActionId]       = useState<number | null>(null);
   const [window, setWindow]           = useState(5);
+  const [officers, setOfficers]       = useState<Officer[]>([]);
+  const [officerId, setOfficerId]     = useState<number | ''>('');
 
   const load = useCallback(() => {
     setLoading(true);
@@ -60,6 +63,9 @@ export default function AdminAlertsPage() {
     // Load escalations
     api<{ escalations: Escalation[] }>(`/dashboard/police/escalations?window=${window}`)
       .then((r) => setEscalations(r.data.escalations ?? []))
+      .catch(() => {});
+    api<{ officers: Officer[] }>('/dashboard/admin/police-officers')
+      .then((r) => setOfficers(r.data.officers ?? []))
       .catch(() => {});
   }, [filter, window]);
 
@@ -85,11 +91,9 @@ export default function AdminAlertsPage() {
   }
 
   async function reassignEmergency(escalationId: number) {
-    const officerInput = prompt('Enter the eligible police officer ID to assign:');
-    if (!officerInput) return;
-    const officerId = Number(officerInput);
+    if (officerId === '') { setError('Select an eligible police officer first.'); return; }
     const reason = prompt('Why is this emergency being reassigned?');
-    if (!Number.isInteger(officerId) || !reason?.trim()) { setError('A valid officer ID and reassignment reason are required.'); return; }
+    if (!reason?.trim()) { setError('A reassignment reason is required.'); return; }
     setActionId(escalationId); setError('');
     try {
       await api(`/dashboard/admin/escalations/${escalationId}/reassign`, { method: 'POST', body: JSON.stringify({ officer_id: officerId, reason: reason.trim() }) });
@@ -114,6 +118,14 @@ export default function AdminAlertsPage() {
 
       {error   && <div className="mt-3 rounded-2xl px-4 py-3 text-sm" style={{ background: 'var(--danger-bg)', color: 'var(--danger)' }}>{error}</div>}
       {success && <div className="mt-3 rounded-2xl px-4 py-3 text-sm" style={{ background: 'var(--accent-bg)', color: 'var(--accent-txt)' }}>✓ {success}</div>}
+      <div className="mt-4 flex flex-wrap items-center gap-3 rounded-2xl p-3" style={{ background: 'var(--surface-2)' }}>
+        <span className="text-sm font-medium" style={{ color: 'var(--ink)' }}>Reassign to</span>
+        <select className="input min-w-64 py-2 text-sm" value={officerId} onChange={e => setOfficerId(e.target.value ? Number(e.target.value) : '')}>
+          <option value="">Select eligible officer</option>
+          {officers.map(officer => <option key={officer.id} value={officer.id}>{officer.username}{officer.station_name ? ` — ${officer.station_name}` : ''}</option>)}
+        </select>
+        <span className="text-xs" style={{ color: 'var(--ink-muted)' }}>Location shown is the registered station/service location, not live tracking.</span>
+      </div>
 
       {/* ── Multi-sensor escalation banner ── */}
       {escalations.length > 0 && (

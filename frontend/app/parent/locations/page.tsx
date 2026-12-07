@@ -4,7 +4,7 @@ import { FormEvent, useCallback, useEffect, useState } from 'react';
 import { RoleDashboardShell } from '@/components/RoleDashboardShell';
 import { api } from '@/lib/api';
 
-const nav = [{ href: '/parent', label: 'My Children' }, { href: '/parent/alerts', label: 'Alerts' }, { href: '/parent/locations', label: 'Safe locations' }];
+const nav = [{ href: '/parent', label: 'My Children' }, { href: '/parent/alerts', label: 'Alerts' }, { href: '/parent/locations', label: 'Safe locations' }, { href: '/parent/manage', label: 'Manage family' }];
 type Child = { id: number; name: string };
 type SafeLocation = { id: number; name: string; address: string | null; latitude: number; longitude: number; radius_meters: number; child_ids: number[] };
 
@@ -33,6 +33,11 @@ export default function SafeLocationsPage() {
     } catch (err) { setError(err instanceof Error ? err.message : 'Could not save the location.'); }
     finally { setSaving(false); }
   }
+  async function removeLocation(id: number) {
+    if (!confirm('Remove this safe location?')) return;
+    try { await api(`/dashboard/parent/safe-locations/${id}`, { method: 'DELETE' }); await load(); }
+    catch (err) { setError(err instanceof Error ? err.message : 'Could not remove the location.'); }
+  }
   return <RoleDashboardShell requiredRole="parent" portalLabel="Parent portal" nav={nav} loginPath="/parent/login">
     <div><h1 className="font-display text-3xl font-bold" style={{ color: 'var(--ink)' }}>Safe locations</h1><p className="mt-1 text-sm" style={{ color: 'var(--ink-muted)' }}>Save trusted places for the children you manage.</p></div>
     {error && <p className="mt-4 rounded-xl p-3 text-sm" style={{ background: 'var(--danger-bg)', color: 'var(--danger)' }}>{error}</p>}
@@ -45,7 +50,7 @@ export default function SafeLocationsPage() {
         <fieldset><legend className="text-sm font-medium" style={{ color: 'var(--ink)' }}>Applies to</legend><div className="mt-2 flex flex-wrap gap-2">{children.map(child => <label key={child.id} className="rounded-full px-3 py-1 text-sm" style={{ background: 'var(--surface-2)', color: 'var(--ink)' }}><input className="mr-1.5" type="checkbox" checked={selected.includes(child.id)} onChange={() => setSelected(current => current.includes(child.id) ? current.filter(id => id !== child.id) : [...current, child.id])} />{child.name}</label>)}</div></fieldset>
         <button disabled={saving} className="btn w-full disabled:opacity-50">{saving ? 'Saving…' : 'Save safe location'}</button>
       </form>
-      <section className="space-y-3">{locations.length === 0 && <div className="card p-8 text-center" style={{ color: 'var(--ink-muted)' }}>No safe locations saved yet.</div>}{locations.map(location => <article key={location.id} className="card p-5"><div className="flex items-start justify-between gap-3"><div><h2 className="font-semibold" style={{ color: 'var(--ink)' }}>📍 {location.name}</h2><p className="mt-1 text-sm" style={{ color: 'var(--ink-muted)' }}>{location.address || 'Address not provided'}</p></div><span className="text-xs" style={{ color: 'var(--ink-muted)' }}>{location.radius_meters} m</span></div><p className="mt-3 text-xs font-mono" style={{ color: 'var(--ink-muted)' }}>{location.latitude.toFixed(5)}, {location.longitude.toFixed(5)}</p></article>)}</section>
+      <section className="space-y-3">{locations.length === 0 && <div className="card p-8 text-center" style={{ color: 'var(--ink-muted)' }}>No safe locations saved yet.</div>}{locations.map(location => <article key={location.id} className="card p-5"><div className="flex items-start justify-between gap-3"><div><h2 className="font-semibold" style={{ color: 'var(--ink)' }}>📍 {location.name}</h2><p className="mt-1 text-sm" style={{ color: 'var(--ink-muted)' }}>{location.address || 'Address not provided'}</p></div><button onClick={() => removeLocation(location.id)} className="text-xs font-semibold" style={{ color: 'var(--danger)' }}>Remove</button></div><p className="mt-3 text-xs font-mono" style={{ color: 'var(--ink-muted)' }}>{location.latitude.toFixed(5)}, {location.longitude.toFixed(5)}</p></article>)}</section>
     </div>
   </RoleDashboardShell>;
 }

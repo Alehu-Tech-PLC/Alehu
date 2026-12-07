@@ -17,6 +17,20 @@ from app.utils.responses import success_response, error_response
 dashboard_admin_bp = Blueprint('dashboard_admin', __name__)
 
 
+@dashboard_admin_bp.route('/police-officers', methods=['GET'])
+@role_required('admin')
+def list_eligible_police_officers():
+    """Dispatch roster for manual reassignment; does not imply live GPS tracking."""
+    officers = (User.query.join(Role).filter(
+        Role.name == 'police_officer', User.is_active.is_(True),
+    ).order_by(User.station_name.asc().nulls_last(), User.username.asc()).all())
+    return success_response(data={'officers': [
+        {'id': officer.id, 'username': officer.username, 'phone': officer.phone,
+         'station_name': officer.station_name, 'latitude': officer.latitude, 'longitude': officer.longitude}
+        for officer in officers
+    ]}, message='Eligible police officers retrieved')
+
+
 @dashboard_admin_bp.route('/escalations/<int:escalation_id>/reassign', methods=['POST'])
 @role_required('admin')
 def reassign_escalation(escalation_id: int):
