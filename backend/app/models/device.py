@@ -1,5 +1,5 @@
 from datetime import datetime, timezone
-from app.extensions import db
+from app.extensions import db, bcrypt
 
 
 class Device(db.Model):
@@ -19,6 +19,7 @@ class Device(db.Model):
     customer_id = db.Column(db.Integer, db.ForeignKey('customers.id'), nullable=True)
     user_id = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=True)
     child_id = db.Column(db.Integer, db.ForeignKey('children.id'), nullable=True, index=True)
+    pairing_code_hash = db.Column(db.String(255), nullable=True)
     created_at = db.Column(db.DateTime, default=lambda: datetime.now(timezone.utc), nullable=False)
     updated_at = db.Column(
         db.DateTime,
@@ -34,6 +35,12 @@ class Device(db.Model):
 
     def __repr__(self):
         return f'<Device {self.serial_number}>'
+
+    def set_pairing_code(self, pairing_code: str) -> None:
+        self.pairing_code_hash = bcrypt.generate_password_hash(pairing_code).decode('utf-8')
+
+    def check_pairing_code(self, pairing_code: str) -> bool:
+        return bool(self.pairing_code_hash and bcrypt.check_password_hash(self.pairing_code_hash, pairing_code))
 
     def to_dict(self):
         return {

@@ -103,6 +103,7 @@ export default function AdminAlertsPage() {
   }
 
   const icon = (s: string) => s === 'critical' ? '🚨' : s === 'warning' ? '⚠️' : 'ℹ️';
+  const officerName = (id: number | null) => officers.find(officer => officer.id === id)?.username ?? (id ? `Officer #${id}` : 'Manual dispatch needed');
 
   return (
     <RoleDashboardShell requiredRole="admin" portalLabel="Admin portal" nav={nav} loginPath="/admin/login">
@@ -173,10 +174,13 @@ export default function AdminAlertsPage() {
                     {esc.sensor_count} sensors · {esc.event_count} events ·
                     {esc.last_latitude ? ` 📍 ${esc.last_latitude.toFixed(4)}, ${esc.last_longitude?.toFixed(4)}` : ' No GPS'}
                   </p>
+                  <p className="mt-1 text-xs" style={{ color: esc.threat_level === 'CRITICAL' ? 'rgba(255,255,255,0.8)' : 'var(--ink-muted)' }}>
+                    Assigned: {officerName(esc.assigned_officer_id)} · {esc.response_deadline_at ? `Response by ${new Date(esc.response_deadline_at).toLocaleTimeString()}` : 'No location-based assignment available'}
+                  </p>
                 </div>
                 <div className="flex flex-col items-end gap-2">
                   <span className="text-xs" style={{ color: esc.threat_level === 'CRITICAL' ? '#fff' : 'var(--ink-muted)' }}>
-                    {esc.status === 'acknowledged' ? 'Officer acknowledged' : 'Awaiting acknowledgement'}
+                    {esc.status === 'acknowledged' ? 'Officer acknowledged' : esc.response_deadline_at && new Date(esc.response_deadline_at) < new Date() ? 'Response overdue' : 'Awaiting acknowledgement'}
                   </span>
                   <button onClick={() => reassignEmergency(esc.id)} disabled={actionId === esc.id}
                   className="shrink-0 rounded-full px-5 py-2 text-sm font-bold transition-all hover:scale-105 disabled:opacity-60"

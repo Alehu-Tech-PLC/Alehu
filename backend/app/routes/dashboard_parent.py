@@ -28,6 +28,7 @@ class LinkWatchSchema(Schema):
     child_name = fields.String(validate=validate.Length(min=1, max=120), load_default=None)
     name = fields.String(validate=validate.Length(min=1, max=120), load_default=None)
     child_id = fields.Integer(load_default=None)
+    pairing_code = fields.String(validate=validate.Length(min=8, max=120), load_default=None)
 
 
 class WatchAssignmentSchema(Schema):
@@ -261,6 +262,10 @@ def assign_watch_to_child(device_id: int):
         )
         if owned_by_other:
             return error_response('This watch is already linked to another household', status_code=409)
+        if device.user_id is None and not device.check_pairing_code(data.get('pairing_code') or ''):
+            return error_response('A valid one-time pairing code is required to link this watch', status_code=403)
+        if device.user_id is None:
+            device.pairing_code_hash = None
         device.user_id = user.id
         device.customer_id = household.id
         if child_name:
@@ -271,18 +276,7 @@ def assign_watch_to_child(device_id: int):
             device.name = display_name
         message = 'Watch linked to your household'
     else:
-        device = Device(
-            name=display_name,
-            child_name=child_name,
-            serial_number=serial,
-            device_type='wearable',
-            status='active',
-            customer_id=household.id,
-            user_id=user.id,
-            child_id=child.id if child else None,
-        )
-        db.session.add(device)
-        message = 'Watch registered and linked'
+        return error_response('Watch serial number was not provisioned by ALEHU', status_code=404)
 
     db.session.commit()
     return success_response(

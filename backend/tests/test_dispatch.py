@@ -3,6 +3,7 @@ from flask_jwt_extended import create_access_token
 from app.extensions import db
 from app.models.role import Role
 from app.models.user import User
+from app.models.device import Device
 from app.services.geo import haversine_km
 
 
@@ -36,13 +37,21 @@ def _parent_and_officer(app):
     return {'Authorization': f'Bearer {token}', 'Content-Type': 'application/json'}
 
 
+def _provision_watch(serial_number: str, pairing_code: str = 'PairCode123'):
+    device = Device(name='Provisioned Alehu Band', serial_number=serial_number, device_type='wearable', status='active')
+    device.set_pairing_code(pairing_code)
+    db.session.add(device)
+    db.session.commit()
+
+
 def test_parent_link_watch(client, app):
     with app.app_context():
         headers = _parent_and_officer(app)
+        _provision_watch('ALH-BAND-200')
 
     created = client.post(
         '/api/dashboard/parent/devices/link',
-        json={'serial_number': 'ALH-BAND-200', 'child_name': 'Hana'},
+        json={'serial_number': 'ALH-BAND-200', 'child_name': 'Hana', 'pairing_code': 'PairCode123'},
         headers=headers,
     )
     assert created.status_code == 201
@@ -53,9 +62,21 @@ def test_parent_link_watch(client, app):
     assert alerts.get_json()['data']['alerts'] == []
 
 
+def test_parent_cannot_claim_unprovisioned_watch(client, app):
+    with app.app_context():
+        headers = _parent_and_officer(app)
+        db.session.add(Device(name='Unprovisioned Band', serial_number='ALH-NO-CODE', device_type='wearable'))
+        db.session.commit()
+    response = client.post('/api/dashboard/parent/devices/link', json={
+        'serial_number': 'ALH-NO-CODE', 'child_name': 'Hana',
+    }, headers=headers)
+    assert response.status_code == 403
+
+
 def test_nearby_officers_for_parent(client, app):
     with app.app_context():
         headers = _parent_and_officer(app)
+        _provision_watch('ALH-BAND-201')
 
     nearby = client.get(
         '/api/dashboard/parent/nearby-officers?lat=9.0152&lng=38.7621',
@@ -77,7 +98,7 @@ def test_parent_manages_children_safe_locations_and_emergency_profile(client, ap
 
     watch = client.post(
         '/api/dashboard/parent/devices/link',
-        json={'serial_number': 'ALH-BAND-201', 'child_id': child_id},
+        json={'serial_number': 'ALH-BAND-201', 'child_id': child_id, 'pairing_code': 'PairCode123'},
         headers=headers,
     )
     assert watch.status_code == 201
@@ -112,6 +133,7 @@ def test_parent_manages_children_safe_locations_and_emergency_profile(client, ap
 def test_parent_cannot_assign_safe_location_to_another_parents_child(client, app):
     with app.app_context():
         headers = _parent_and_officer(app)
+        _provision_watch('ALH-BAND-ESC-1')
         parent_role = Role.query.filter_by(name='parent').first()
         other_parent = User(username='other_parent', email='other@example.com', role=parent_role, is_active=True)
         other_parent.set_password('Parent123!')
@@ -137,7 +159,7 @@ def test_police_assignment_requires_two_distinct_sensor_types(client, app):
 
     link = client.post(
         '/api/dashboard/parent/devices/link',
-        json={'serial_number': 'ALH-BAND-ESC-1', 'child_name': 'Hana'},
+        json={'serial_number': 'ALH-BAND-ESC-1', 'child_name': 'Hana', 'pairing_code': 'PairCode123'},
         headers=headers,
     )
     assert link.status_code == 201
@@ -167,6 +189,7 @@ def test_police_assignment_requires_two_distinct_sensor_types(client, app):
 def test_parent_cannot_read_another_households_alert(client, app):
     with app.app_context():
         headers = _parent_and_officer(app)
+        _provision_watch('ALH-GEOFENCE-1')
         parent_role = Role.query.filter_by(name='parent').first()
         other = User(username='second_parent', email='second@example.com', role=parent_role, is_active=True)
         other.set_password('Parent123!')
@@ -192,7 +215,7 @@ def test_safe_zone_alerts_only_on_real_location_transition(client, app):
     with app.app_context():
         headers = _parent_and_officer(app)
     child = client.post('/api/dashboard/parent/children', json={'name': 'Hana'}, headers=headers).get_json()['data']['child']
-    client.post('/api/dashboard/parent/devices/link', json={'serial_number': 'ALH-GEOFENCE-1', 'child_id': child['id']}, headers=headers)
+    client.post('/api/dashboard/parent/devices/link', json={'serial_number': 'ALH-GEOFENCE-1', 'child_id': child['id'], 'pairing_code': 'PairCode123'}, headers=headers)
     location = client.post('/api/dashboard/parent/safe-locations', json={
         'name': 'Home', 'latitude': 9.0, 'longitude': 38.0, 'radius_meters': 100, 'child_ids': [child['id']],
     }, headers=headers)

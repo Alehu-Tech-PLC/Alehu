@@ -58,7 +58,10 @@ class DeviceService:
             last_longitude=data.get('last_longitude'),
             customer_id=customer_id,
             user_id=user_id,
+            child_id=data.get('child_id'),
         )
+        if data.get('pairing_code'):
+            device.set_pairing_code(data['pairing_code'])
 
         db.session.add(device)
         db.session.commit()
@@ -83,6 +86,9 @@ class DeviceService:
 
         if 'child_name' in data:
             device.child_name = data['child_name']
+
+        if 'child_id' in data:
+            device.child_id = data['child_id']
 
         if 'device_type' in data:
             device.device_type = data['device_type']
@@ -111,6 +117,9 @@ class DeviceService:
                 if not user:
                     raise ValidationError({'user_id': [f'User with id {user_id} does not exist.']})
             device.user_id = user_id
+
+        if data.get('pairing_code'):
+            device.set_pairing_code(data['pairing_code'])
 
         db.session.commit()
         return device

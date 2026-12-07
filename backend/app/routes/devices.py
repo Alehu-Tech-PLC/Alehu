@@ -1,11 +1,11 @@
 """Device management routes — full CRUD with JWT protection."""
 from flask import Blueprint, request
-from flask_jwt_extended import jwt_required
 from marshmallow import ValidationError
 
 from app.schemas.device_schema import DeviceSchema, DeviceCreateSchema, DeviceUpdateSchema
 from app.services.device_service import DeviceService
 from app.utils.responses import success_response, error_response
+from app.utils.decorators import role_required
 
 devices_bp = Blueprint('devices', __name__)
 
@@ -16,7 +16,7 @@ device_update_schema = DeviceUpdateSchema()
 
 
 @devices_bp.route('', methods=['GET'])
-@jwt_required()
+@role_required('admin')
 def get_devices():
     """List all devices (paginated)."""
     result = DeviceService.get_all()
@@ -36,7 +36,7 @@ def get_devices():
 
 
 @devices_bp.route('', methods=['POST'])
-@jwt_required()
+@role_required('admin')
 def create_device():
     """Create a new device."""
     json_data = request.get_json() or {}
@@ -58,7 +58,7 @@ def create_device():
 
 
 @devices_bp.route('/<int:device_id>', methods=['GET'])
-@jwt_required()
+@role_required('admin')
 def get_device(device_id: int):
     """Get a device by ID."""
     device = DeviceService.get_by_id(device_id)
@@ -73,7 +73,7 @@ def get_device(device_id: int):
 
 
 @devices_bp.route('/<int:device_id>', methods=['PUT', 'PATCH'])
-@jwt_required()
+@role_required('admin')
 def update_device(device_id: int):
     """Update a device by ID."""
     json_data = request.get_json() or {}
@@ -98,7 +98,7 @@ def update_device(device_id: int):
 
 
 @devices_bp.route('/<int:device_id>', methods=['DELETE'])
-@jwt_required()
+@role_required('admin')
 def delete_device(device_id: int):
     """Delete a device by ID."""
     deleted = DeviceService.delete(device_id)

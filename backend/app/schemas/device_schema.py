@@ -16,6 +16,7 @@ class DeviceCreateSchema(Schema):
     customer_id = fields.Integer(load_default=None)
     user_id = fields.Integer(load_default=None)
     child_id = fields.Integer(load_default=None)
+    pairing_code = fields.String(load_only=True, validate=validate.Length(min=8, max=120), load_default=None)
 
 
 class DeviceUpdateSchema(Schema):
@@ -32,6 +33,7 @@ class DeviceUpdateSchema(Schema):
     customer_id = fields.Integer(allow_none=True)
     user_id = fields.Integer(allow_none=True)
     child_id = fields.Integer(allow_none=True)
+    pairing_code = fields.String(load_only=True, validate=validate.Length(min=8, max=120))
 
 
 class DeviceTelemetrySchema(Schema):
