@@ -186,3 +186,24 @@ def test_parent_cannot_read_another_households_alert(client, app):
 
     response = client.get(f'/api/alerts/{alert_id}', headers=headers)
     assert response.status_code == 404
+
+
+def test_safe_zone_alerts_only_on_real_location_transition(client, app):
+    with app.app_context():
+        headers = _parent_and_officer(app)
+    child = client.post('/api/dashboard/parent/children', json={'name': 'Hana'}, headers=headers).get_json()['data']['child']
+    client.post('/api/dashboard/parent/devices/link', json={'serial_number': 'ALH-GEOFENCE-1', 'child_id': child['id']}, headers=headers)
+    location = client.post('/api/dashboard/parent/safe-locations', json={
+        'name': 'Home', 'latitude': 9.0, 'longitude': 38.0, 'radius_meters': 100, 'child_ids': [child['id']],
+    }, headers=headers)
+    assert location.status_code == 201
+
+    first_fix = client.post('/api/ingest/telemetry', json={'serial_number': 'ALH-GEOFENCE-1', 'last_latitude': 9.0, 'last_longitude': 38.0}, headers=headers)
+    assert first_fix.status_code == 200
+    assert 'geofence_alert' not in first_fix.get_json()['data']
+
+    leave_zone = client.post('/api/ingest/telemetry', json={'serial_number': 'ALH-GEOFENCE-1', 'last_latitude': 9.01, 'last_longitude': 38.01}, headers=headers)
+    assert leave_zone.status_code == 200
+    geofence = leave_zone.get_json()['data']['geofence_alert']
+    assert geofence['alert_type'] == 'geofence'
+    assert geofence['severity'] == 'warning'
