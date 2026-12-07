@@ -10,6 +10,7 @@ from app.extensions import db
 from app.models.alert import Alert
 from app.models.device import Device
 from app.schemas.device_schema import DeviceTelemetrySchema, DeviceSchema
+from app.services.dispatch_service import assign_nearest_officer
 from app.utils.responses import success_response, error_response
 
 ingest_bp = Blueprint('ingest', __name__)
@@ -65,6 +66,7 @@ def ingest_telemetry():
             device_id=device.id,
             customer_id=device.customer_id,
         )
+        assign_nearest_officer(alert, device)
         db.session.add(alert)
 
     db.session.commit()

@@ -26,5 +26,21 @@ class AlertSchema(Schema):
     acknowledged = fields.Boolean(dump_only=True)
     device_id = fields.Integer(dump_only=True)
     customer_id = fields.Integer(dump_only=True)
+    assigned_officer_id = fields.Integer(dump_only=True)
+    assigned_distance_km = fields.Float(dump_only=True)
+    assigned_officer = fields.Method('get_officer', dump_only=True)
     created_at = fields.DateTime(dump_only=True)
     updated_at = fields.DateTime(dump_only=True)
+
+    def get_officer(self, obj):
+        officer = getattr(obj, 'assigned_officer', None)
+        if not officer:
+            return None
+        return {
+            'id': officer.id,
+            'username': officer.username,
+            'phone': officer.phone,
+            'station_name': officer.station_name,
+            'latitude': officer.latitude,
+            'longitude': officer.longitude,
+        }

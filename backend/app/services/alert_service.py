@@ -5,6 +5,7 @@ from app.extensions import db
 from app.models.alert import Alert
 from app.models.customer import Customer
 from app.models.device import Device
+from app.services.dispatch_service import assign_nearest_officer
 from app.utils.pagination import paginate_query
 
 
@@ -38,6 +39,8 @@ class AlertService:
             device_id=device_id,
             customer_id=customer_id,
         )
+        device = db.session.get(Device, device_id) if device_id else None
+        assign_nearest_officer(alert, device)
         db.session.add(alert)
         db.session.commit()
         return alert

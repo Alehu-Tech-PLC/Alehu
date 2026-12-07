@@ -48,6 +48,7 @@ class DeviceService:
 
         device = Device(
             name=data['name'].strip(),
+            child_name=(data.get('child_name') or None),
             serial_number=serial_number,
             device_type=data.get('device_type') or 'wearable',
             status=data.get('status', 'active'),
@@ -79,6 +80,9 @@ class DeviceService:
 
         if 'name' in data and data['name']:
             device.name = data['name'].strip()
+
+        if 'child_name' in data:
+            device.child_name = data['child_name']
 
         if 'device_type' in data:
             device.device_type = data['device_type']

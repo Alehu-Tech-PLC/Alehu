@@ -1,11 +1,13 @@
 """Police-officer dashboard — critical & unacknowledged alerts system-wide, with multi-sensor escalation."""
 from datetime import datetime, timezone, timedelta
 from flask import Blueprint, request
-from sqlalchemy import func
+from flask_jwt_extended import get_jwt_identity
+from marshmallow import Schema, ValidationError, fields, validate
 
 from app.extensions import db
 from app.models.alert import Alert
 from app.models.device import Device
+from app.models.user import User
 from app.utils.decorators import role_required_any
 from app.utils.responses import success_response, error_response
 
@@ -101,6 +103,15 @@ def police_summary():
         .all()
     )
 
+    user_id = int(get_jwt_identity())
+    assigned = (
+        Alert.query
+        .filter(Alert.assigned_officer_id == user_id, Alert.acknowledged == False)  # noqa: E712
+        .order_by(Alert.created_at.desc())
+        .limit(30)
+        .all()
+    )
+
     # Multi-sensor escalations (the key feature)
     escalations = _detect_escalations(window_minutes=window)
 
@@ -121,8 +132,10 @@ def police_summary():
                 'active_sos':              len(sos_alerts),
                 'incident_devices':        len(incident_devices),
                 'escalations':             len(escalations),
+                'assigned_to_me':          len(assigned),
             },
             'escalations':      escalations,
+            'assigned_to_me':   [a.to_dict() for a in assigned],
             'critical_alerts':  [a.to_dict() for a in critical_alerts],
             'sos_alerts':       [a.to_dict() for a in sos_alerts],
             'all_open_alerts':  [a.to_dict() for a in all_open],
@@ -178,3 +191,25 @@ def acknowledge_all_device(device_id: int):
         data={'acknowledged_count': len(alerts)},
         message=f'{len(alerts)} alert(s) acknowledged for device {device_id}',
     )
+
+
+class OfficerProfileSchema(Schema):
+    phone = fields.String(validate=validate.Length(min=7, max=30))
+    latitude = fields.Float()
+    longitude = fields.Float()
+    station_name = fields.String(validate=validate.Length(min=2, max=120))
+
+
+@dashboard_police_bp.route('/profile', methods=['PATCH'])
+@role_required_any('police_officer', 'admin')
+def update_officer_profile():
+    user = db.session.get(User, int(get_jwt_identity()))
+    try:
+        data = OfficerProfileSchema().load(request.get_json() or {})
+    except ValidationError as err:
+        return error_response('Validation error', errors=err.messages, status_code=422)
+    for field in ('phone', 'latitude', 'longitude', 'station_name'):
+        if field in data:
+            setattr(user, field, data[field])
+    db.session.commit()
+    return success_response(data={'officer': user.to_dict()}, message='Officer location saved')
