@@ -73,6 +73,25 @@ def _detect_escalations(window_minutes: int = 5):
     return escalations
 
 
+def _active_escalations() -> list[dict]:
+    """Dashboard projection of persisted emergencies and their assignment state."""
+    records = (EmergencyEscalation.query.filter(EmergencyEscalation.status.in_(('active', 'acknowledged')))
+               .order_by(EmergencyEscalation.last_event_at.desc()).all())
+    result = []
+    for escalation in records:
+        device = escalation.device
+        payload = escalation.to_dict()
+        payload.update({
+            'device_name': device.name if device else None,
+            'serial_number': device.serial_number if device else None,
+            'last_latitude': device.last_latitude if device else None,
+            'last_longitude': device.last_longitude if device else None,
+            'latest_alert': escalation.last_event_at.isoformat() if escalation.last_event_at else None,
+        })
+        result.append(payload)
+    return result
+
+
 @dashboard_police_bp.route('/summary', methods=['GET'])
 @role_required_any('police_officer', 'admin')
 def police_summary():
@@ -106,16 +125,13 @@ def police_summary():
     )
 
     user_id = int(get_jwt_identity())
-    assigned = (
-        Alert.query
-        .filter(Alert.assigned_officer_id == user_id, Alert.acknowledged == False)  # noqa: E712
-        .order_by(Alert.created_at.desc())
-        .limit(30)
-        .all()
-    )
+    assigned = (EmergencyEscalation.query.filter(
+        EmergencyEscalation.assigned_officer_id == user_id,
+        EmergencyEscalation.status.in_(('active', 'acknowledged')),
+    ).order_by(EmergencyEscalation.last_event_at.desc()).limit(30).all())
 
     # Multi-sensor escalations (the key feature)
-    escalations = _detect_escalations(window_minutes=window)
+    escalations = _active_escalations()
 
     # All recent unacknowledged (for the full feed)
     all_open = (
@@ -157,7 +173,7 @@ def police_summary():
 def get_escalations():
     """Dedicated endpoint for multi-sensor escalation detection."""
     window = request.args.get('window', 5, type=int)
-    escalations = _detect_escalations(window_minutes=window)
+    escalations = _active_escalations()
     return success_response(
         data={
             'escalations': escalations,

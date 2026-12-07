@@ -1,4 +1,5 @@
 """Alehu admin dashboard — full system overview with user management stats."""
+from datetime import datetime, timezone
 from flask import Blueprint, request
 from flask_jwt_extended import get_jwt_identity
 
@@ -51,6 +52,12 @@ def admin_summary():
     open_alerts    = Alert.query.filter_by(acknowledged=False).count()
     critical_alerts = Alert.query.filter_by(acknowledged=False, severity='critical').count()
     total_alerts   = Alert.query.count()
+    active_escalations = EmergencyEscalation.query.filter(EmergencyEscalation.status.in_(('active', 'acknowledged'))).count()
+    overdue_escalations = EmergencyEscalation.query.filter(
+        EmergencyEscalation.status == 'active',
+        EmergencyEscalation.response_deadline_at.isnot(None),
+        EmergencyEscalation.response_deadline_at < datetime.now(timezone.utc),
+    ).count()
 
     # Role distribution
     roles = Role.query.all()
@@ -94,6 +101,8 @@ def admin_summary():
                 'open_alerts': open_alerts,
                 'critical_alerts': critical_alerts,
                 'total_alerts': total_alerts,
+                'active_escalations': active_escalations,
+                'overdue_escalations': overdue_escalations,
             },
             'role_distribution': role_distribution,
             'recent_alerts': [a.to_dict() for a in recent_alerts],
