@@ -17,6 +17,7 @@ from app.models.user import User
 from app.models.customer import Customer
 from app.models.device import Device
 from app.models.alert import Alert
+from app.services.dispatch_service import assign_nearest_officer
 
 
 def seed_db(app):
@@ -193,16 +194,42 @@ def _seed_users():
             "email": "parent@alehu.com",
             "password": "Parent123!",
             "role": parent_role,
+            "phone": "+251912000444",
         },
         {
             "username": "officer_demo",
             "email": "officer@alehu.com",
             "password": "Officer123!",
             "role": police_role,
+            "phone": "+251911100001",
+            "latitude": 8.9806,
+            "longitude": 38.7578,
+            "station_name": "Bole Police Station",
+        },
+        {
+            "username": "officer_kirkos",
+            "email": "kirkos@alehu.com",
+            "password": "Officer123!",
+            "role": police_role,
+            "phone": "+251911100002",
+            "latitude": 9.0108,
+            "longitude": 38.7613,
+            "station_name": "Kirkos Police Station",
+        },
+        {
+            "username": "officer_arada",
+            "email": "arada@alehu.com",
+            "password": "Officer123!",
+            "role": police_role,
+            "phone": "+251911100003",
+            "latitude": 9.0330,
+            "longitude": 38.7520,
+            "station_name": "Arada Police Station",
         },
     ]
     for data in users_data:
-        if not User.query.filter_by(email=data["email"]).first():
+        user = User.query.filter_by(email=data["email"]).first()
+        if not user:
             user = User(
                 username=data["username"],
                 email=data["email"],
@@ -214,6 +241,12 @@ def _seed_users():
             print(f"  + User: {data['email']}")
         else:
             print(f"  ~ User already exists: {data['email']}")
+        if data.get("phone"):
+            user.phone = data["phone"]
+        if data.get("latitude") is not None:
+            user.latitude = data["latitude"]
+            user.longitude = data["longitude"]
+            user.station_name = data.get("station_name")
     db.session.flush()
 
 
@@ -327,9 +360,22 @@ def _seed_devices():
             "device_type": "wearable",
             "customer": sara,
             "user": parent_user,
+            "child_name": "Liya",
             "battery_level": 74,
             "last_latitude": 9.0152,
             "last_longitude": 38.7621,
+            "firmware_version": "1.0.4",
+        },
+        {
+            "name": "Alehu Band — Yonas",
+            "serial_number": "ALH-BAND-006",
+            "device_type": "wearable",
+            "customer": sara,
+            "user": parent_user,
+            "child_name": "Yonas",
+            "battery_level": 91,
+            "last_latitude": 9.0080,
+            "last_longitude": 38.7485,
             "firmware_version": "1.0.4",
         },
     ]
@@ -337,6 +383,7 @@ def _seed_devices():
         if not Device.query.filter_by(serial_number=data["serial_number"]).first():
             device = Device(
                 name=data["name"],
+                child_name=data.get("child_name"),
                 serial_number=data["serial_number"],
                 device_type=data["device_type"],
                 customer=data["customer"],
@@ -359,6 +406,7 @@ def _seed_alerts():
     noah  = Device.query.filter_by(serial_number="ALH-BAND-002").first()
     abel  = Device.query.filter_by(serial_number="ALH-BAND-004").first()
     liya  = Device.query.filter_by(serial_number="ALH-BAND-005").first()
+    yonas = Device.query.filter_by(serial_number="ALH-BAND-006").first()
 
     alerts_data = [
         {
@@ -396,6 +444,13 @@ def _seed_alerts():
             "device": liya,
             "acknowledged": False,
         },
+        {
+            "alert_type": "fall",
+            "severity": "warning",
+            "message": "Fall pattern on Yonas's band — parent notified.",
+            "device": yonas,
+            "acknowledged": False,
+        },
     ]
     for data in alerts_data:
         device = data["device"]
@@ -405,13 +460,15 @@ def _seed_alerts():
         if exists:
             print(f"  ~ Alert already exists: {data['alert_type']}")
             continue
-        db.session.add(Alert(
+        alert = Alert(
             alert_type=data["alert_type"],
             severity=data["severity"],
             message=data["message"],
             acknowledged=data["acknowledged"],
             device_id=device.id,
             customer_id=device.customer_id,
-        ))
+        )
+        assign_nearest_officer(alert, device)
+        db.session.add(alert)
         print(f"  + Alert: {data['alert_type']}")
     db.session.flush()

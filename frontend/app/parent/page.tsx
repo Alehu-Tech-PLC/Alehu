@@ -3,8 +3,12 @@
 import { useCallback, useEffect, useState } from 'react';
 import { RoleDashboardShell } from '@/components/RoleDashboardShell';
 import { api } from '@/lib/api';
+import { LocationMap } from '@/components/LocationMap';
 
 const nav = [
+  { href: '/parent/locations', label: 'Safe locations' },
+  { href: '/parent/manage', label: 'Manage family' },
+  { href: '/parent/map', label: 'Map' },
   { href: '/parent',        label: '⬡ My Children' },
   { href: '/parent/alerts', label: '🔔 My Alerts' },
 ];
@@ -256,6 +260,7 @@ export default function ParentDashboard() {
           )}
         </section>
       </div>
+      <section className="card mt-6 p-5"><h2 className="font-display text-xl font-semibold" style={{ color: 'var(--ink)' }}>Latest authorized location</h2><p className="mt-1 text-sm" style={{ color: 'var(--ink-muted)' }}>Shown only when a linked watch has sent GPS coordinates.</p><div className="mt-4">{data?.devices?.[0] ? <LocationMap label={data.devices[0].name} latitude={data.devices[0].last_latitude} longitude={data.devices[0].last_longitude} /> : <p style={{ color: 'var(--ink-muted)' }}>Link a watch to see its latest location.</p>}</div></section>
     </RoleDashboardShell>
   );
 }

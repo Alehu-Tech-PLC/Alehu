@@ -48,7 +48,10 @@ def create_app(config_name: str = 'development') -> Flask:
     # ------------------------------------------------------------------
     # 2a. Import models so Flask-Migrate can auto-detect the schema
     # ------------------------------------------------------------------
-    from app.models import Role, Permission, role_permissions, User, Customer, Device, Alert  # noqa: F401
+    from app.models import (  # noqa: F401
+        Role, Permission, role_permissions, User, Customer, Device, Alert,
+        Child, ParentProfile, SafeLocation, safe_location_children, EmergencyEscalation, EmergencyAssignment, DeviceSafetyState,
+    )
 
     # ------------------------------------------------------------------
     # 3. Register blueprints  (imports inside factory → no circular deps)

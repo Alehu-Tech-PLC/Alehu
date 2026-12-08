@@ -10,6 +10,8 @@ from app.extensions import db
 from app.models.alert import Alert
 from app.models.device import Device
 from app.schemas.device_schema import DeviceTelemetrySchema, DeviceSchema
+from app.services.escalation_service import evaluate_device_events
+from app.services.geofence_service import evaluate_safe_zone
 from app.utils.responses import success_response, error_response
 
 ingest_bp = Blueprint('ingest', __name__)
@@ -66,9 +68,16 @@ def ingest_telemetry():
             customer_id=device.customer_id,
         )
         db.session.add(alert)
+    geofence_alert = evaluate_safe_zone(device)
+    db.session.flush()
+    escalation = evaluate_device_events(device) if (alert or geofence_alert) else None
 
     db.session.commit()
     payload = {'device': device_schema.dump(device)}
     if alert:
         payload['alert'] = alert.to_dict()
+    if geofence_alert:
+        payload['geofence_alert'] = geofence_alert.to_dict()
+    if escalation:
+        payload['escalation'] = escalation.to_dict()
     return success_response(data=payload, message='Telemetry accepted')

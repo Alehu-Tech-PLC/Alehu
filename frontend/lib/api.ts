@@ -18,7 +18,12 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<Enve
   const token = getToken();
   if (token) headers.set('Authorization', `Bearer ${token}`);
 
-  const response = await fetch(`${apiBase}${path}`, { ...init, headers, cache: 'no-store' });
+  let response: Response;
+  try {
+    response = await fetch(`${apiBase}${path}`, { ...init, headers, cache: 'no-store' });
+  } catch {
+    throw new Error(`Cannot reach the ALEHU API at ${apiBase}. Start the backend and verify the local API URL.`);
+  }
   const body = (await response.json()) as Envelope<T>;
   if (!response.ok || !body.success) {
     const error = new Error(body.message || 'Request failed') as Error & {

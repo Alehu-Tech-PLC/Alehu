@@ -5,6 +5,7 @@ import { usePathname, useRouter } from 'next/navigation';
 import { useEffect } from 'react';
 import { BrandMark } from './BrandMark';
 import { ThemeToggle } from './ThemeToggle';
+import { LanguageSelector } from './LanguageSelector';
 
 export type NavItem = { href: string; label: string };
 
@@ -65,7 +66,7 @@ export function RoleDashboardShell({ children, requiredRole, portalLabel, nav, l
           ))}
         </nav>
 
-        <div className="mt-auto flex items-center justify-between pt-4" style={{ borderTop: '1px solid var(--border)' }}>
+        <div className="mt-auto flex items-center justify-between gap-2 pt-4" style={{ borderTop: '1px solid var(--border)' }}>
           <button
             onClick={logout}
             className="text-xs font-medium transition-colors hover:text-[var(--accent)]"
@@ -73,7 +74,7 @@ export function RoleDashboardShell({ children, requiredRole, portalLabel, nav, l
           >
             Sign out
           </button>
-          <ThemeToggle />
+          <div className="flex items-center gap-2"><LanguageSelector /><ThemeToggle /></div>
         </div>
       </aside>
 
@@ -89,6 +90,7 @@ export function RoleDashboardShell({ children, requiredRole, portalLabel, nav, l
               alehu.tech
             </Link>
             <ThemeToggle className="md:hidden" />
+            <LanguageSelector className="md:hidden" />
             <button onClick={logout} className="text-xs font-medium md:hidden" style={{ color: 'var(--ink-muted)' }}>Sign out</button>
           </div>
         </header>
